@@ -1,4 +1,9 @@
 using System.CommandLine;
+using CmdFlow.Data;
+using CmdFlow.Models;
+using CmdFlow.Utils;
+
+namespace CmdFlow.Commands;
 
 public static class RunWorkflowCommand
 {
@@ -8,39 +13,51 @@ public static class RunWorkflowCommand
         runCmd.Aliases.Add("r");
 
         // workflow name argument
-        Argument<string> workflowName = new("workflowName");
-        runCmd.Arguments.Add(workflowName);
+        Argument<string> identifierArg = new("identifier");
+        runCmd.Arguments.Add(identifierArg);
 
         runCmd.SetAction(async res =>
         {
-            var wfName = res.GetValue(workflowName) ?? throw new Exception("Workflow name is required");
-            var repoWf = new WorkflowRepository();
+            var identifier = res.GetValue(identifierArg) ?? throw new Exception("Workflow id or name is required");
+            using var db = DbFactory.Create();
+            Workflow? wf;
 
-            // get workflow id by name
-            var wfId = repoWf.GetWorkflowIdByName(wfName);
-
-            if (wfId == null)
+            if (Guid.TryParse(identifier, out var wfId))
             {
-                Console.WriteLine($"Workflow with the name {wfName} doesn't exist...");
+                wf = db.Workflows.FirstOrDefault(wf => wf.Id == wfId);
+            }
+            else
+            {
+                wf = db.Workflows.FirstOrDefault(wf => wf.Name == identifier);
+            }
+
+            if (wf == null)
+            {
+                Console.WriteLine($"Workflow with the identifier {identifier} doesn't exist...");
                 return;
             }
 
-            // get commands steps of workflow
-            var stepCmdsOfWf = repoWf.GetStepsForWorkFlow(wfName);
+            Step[] stepsInWf = [.. db.Steps.Where(s => s.WorkflowId == wf.Id).OrderBy(s => s.Order)];
 
-            Console.WriteLine($"\nRunning workflow: {wfName}...\n");
+            if (stepsInWf.Length == 0)
+            {
+                Console.WriteLine($"Workflow({wf.Name}) has no steps to run...");
+                return;
+            }
+
+            Console.WriteLine($"\nRunning workflow({wf.Name}): ...\n");
 
             // run each command in workflow
-            foreach (var step in stepCmdsOfWf)
+            foreach (var step in stepsInWf)
             {
                 Console.ForegroundColor = ConsoleColor.Cyan;
-                Console.WriteLine($"---- Step #{step.OrderNum + 1}: {step.Name ?? step.Command}");
+                Console.WriteLine($"---- Step #{step.Order + 1}: {step.Name ?? step.Command}");
                 Console.ResetColor();
 
-                if (step.Delay.HasValue)
+                if (step.DelayMs.HasValue)
                 {
-                    Console.WriteLine($"Waiting {step.Delay}s...");
-                    await Task.Delay(step.Delay.Value * 1000);
+                    Console.WriteLine($"Waiting {step.DelayMs}s...");
+                    await Task.Delay(step.DelayMs.Value * 1000);
                 }
 
                 var exitCode = await CommandRunner.RunCommand(step.Command);
@@ -58,7 +75,6 @@ public static class RunWorkflowCommand
             Console.WriteLine("\nWorkflow completed successfully");
             Console.ResetColor();
         });
-
         return runCmd;
     }
 }

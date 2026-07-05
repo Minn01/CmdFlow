@@ -1,2 +1,6 @@
+# MacOS system files
+.DS_Store
+
+# .NET Build outputs
 bin/
 obj/

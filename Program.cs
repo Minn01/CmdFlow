@@ -1,8 +1,15 @@
-﻿using System.CommandLine;
-using scl.Commands;
+﻿using Microsoft.EntityFrameworkCore;
+using System.CommandLine;
+using CmdFlow.Commands;
+using CmdFlow.Data;
+using System.Security;
 
-// initialize database
-DbInit.Initialize();
+// setup database
+var options = new DbContextOptionsBuilder<CmdFlowDbContext>()
+    .UseSqlite("Data Source=cmdflow.db")
+    .Options;
+
+using var db = new CmdFlowDbContext(options);
 
 // setup root command
 RootCommand root = new("CmdFlow - A simple command-line workflow engine");
@@ -24,6 +31,7 @@ stepCmd.Aliases.Add("st");
 // subcommands of step command
 var stepSubCmds = new[] {
     AddStepCommand.Build(),
+    PasteStepsCommand.Build(),
 };
 
 // adding subcommands to their parent commands
@@ -37,18 +45,25 @@ foreach (var cmd in stepSubCmds)
     stepCmd.Subcommands.Add(cmd);
 }
 
+// version option
+var versionOpt = VersionController.Build();
+root.Options.Add(versionOpt);
+
+root.SetAction(VersionController.VersionHandler());
+
 // workflow commands
 root.Subcommands.Add(wfCmd);
 
 // workflow step commands
 root.Subcommands.Add(stepCmd);
 
-// list commands 
+// list commands
 root.Subcommands.Add(ListWorkFlowsCommand.Build());
 
 // run workflow commands
 root.Subcommands.Add(RunWorkflowCommand.Build());
 
+// 2.0.9 handles parsing cleanly via ParseResult
 ParseResult res = root.Parse(args);
 
 if (res.Errors.Count > 0)
@@ -61,4 +76,5 @@ if (res.Errors.Count > 0)
     return;
 }
 
+// Invoke the action configured via SetAction
 res.Invoke();
